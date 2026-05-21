@@ -283,6 +283,9 @@
     .amb{position:absolute;pointer-events:none;font-style:normal;z-index:3;animation:twinkle var(--dur,5s) ease-in-out infinite var(--del,0s)}
     @keyframes twinkle{0%,100%{opacity:var(--op,.22);transform:scale(1) rotate(0deg)}50%{opacity:.04;transform:scale(.4) rotate(12deg)}}
     .cp{position:fixed;pointer-events:none;z-index:9500;border-radius:2px}
+    .photoblock-el{cursor:pointer!important}
+    .photoblock-el:hover svg{opacity:.7}
+    .photoblock-el::after{content:'TAP TO ADD PHOTO';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:'Space Mono',monospace;font-size:9px;font-weight:700;letter-spacing:.12em;color:rgba(255,255,255,.55);pointer-events:none;text-align:center}
     .resize-handle{position:absolute;bottom:-7px;right:-7px;width:16px;height:16px;background:#ffd600;border:1.5px solid #000;cursor:ew-resize;z-index:202;border-radius:3px;box-shadow:0 1px 4px rgba(0,0,0,.5)}
     .resize-handle:hover{background:#fff700;transform:scale(1.2)}
     .rotate-handle{position:absolute;top:-32px;left:50%;transform:translateX(-50%);width:20px;height:20px;background:#00e5d4;border:1.5px solid #000;border-radius:50%;cursor:grab;z-index:202;display:flex;align-items:center;justify-content:center;font-size:13px;color:#000;font-weight:900;user-select:none;box-shadow:0 1px 4px rgba(0,0,0,.5)}
@@ -338,7 +341,8 @@
                 <button class="tool-btn on" id="tSelect" onclick="setTool('select')">↖ Select</button>
                 <button class="tool-btn"    id="tText"   onclick="setTool('text')">T Text</button>
                 <button class="tool-btn"    id="tImg"    onclick="document.getElementById('imgFile').click()">🖼 Image</button>
-                <input type="file" id="imgFile" accept="image/*" style="display:none">
+                <input type="file" id="imgFile"   accept="image/*" style="display:none">
+                <input type="file" id="photoFile" accept="image/*" style="display:none">
                 <div class="tool-sep"></div>
                 <button class="tool-btn" onclick="clearAll()">Clear</button>
                 <span class="dim-badge"><strong>24×32mm</strong> · 300DPI · 283×378px</span>
@@ -973,12 +977,18 @@ function buildEl(el) {
     }
     /* dblclick removed — editing handled in mousedown below */
   } else if (el.type === 'svg') {
+    const isPhotoblock = el.svgContent && el.svgContent.includes('add photo');
     div.innerHTML = el.svgContent;
     const svgEl = div.querySelector('svg');
     svgEl.style.color = el.col || '#fff';
-    div.style.cursor = 'move';
     div.style.lineHeight = '0';
     if (el.w) { svgEl.style.width = el.w + 'px'; svgEl.style.height = 'auto'; }
+    if (isPhotoblock) {
+      div.classList.add('photoblock-el');
+      div.style.cursor = 'pointer';
+    } else {
+      div.style.cursor = 'move';
+    }
   } else if (el.type === 'image') {
     const img = document.createElement('img');
     img.src = el.src;
@@ -1027,6 +1037,14 @@ function buildEl(el) {
   div.addEventListener('mousedown', e => {
     if (state.tool !== 'select') return;
     e.stopPropagation();
+
+    // Photoblock: click always opens photo picker
+    if (el.type === 'svg' && el.svgContent && el.svgContent.includes('add photo')) {
+      pendingPhotoElId = el.id;
+      document.getElementById('photoFile').click();
+      return;
+    }
+
     const rect = sdCanvas.getBoundingClientRect();
     const alreadySel = state.sel === el.id;
 
@@ -1306,6 +1324,33 @@ document.getElementById('imgFile').addEventListener('change', e => {
   const url = URL.createObjectURL(file);
   addEl('image', { x: 50, y: 50, src: url, w: 120 });
   setTool('select');
+  e.target.value = '';
+});
+
+/* ── Photoblock replacement ──────────────── */
+let pendingPhotoElId = null;
+document.getElementById('photoFile').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  const url = URL.createObjectURL(file);
+  if (pendingPhotoElId !== null) {
+    snapshot();
+    const idx = state.elements.findIndex(el => el.id === pendingPhotoElId);
+    if (idx !== -1) {
+      const old = state.elements[idx];
+      // Derive width from SVG natural width or el.w
+      const svgW = parseInt((old.svgContent || '').match(/width="(\d+)"/)?.[1] || '200');
+      state.elements[idx] = {
+        id: old.id, type: 'image',
+        x: old.x, y: old.y,
+        src: url,
+        w: old.w || svgW,
+        rot: old.rot || 0
+      };
+      state.sel = old.id;
+      renderAll();
+    }
+    pendingPhotoElId = null;
+  }
   e.target.value = '';
 });
 
