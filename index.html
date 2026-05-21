@@ -972,7 +972,7 @@ function buildEl(el) {
       div.style.borderRadius = '3px';
       div.style.textShadow = 'none';
     }
-    div.addEventListener('dblclick', e => { e.stopPropagation(); startEdit(div, el); });
+    /* dblclick removed — editing handled in mousedown below */
   } else if (el.type === 'svg') {
     div.innerHTML = el.svgContent;
     const svgEl = div.querySelector('svg');
@@ -1028,13 +1028,31 @@ function buildEl(el) {
   div.addEventListener('mousedown', e => {
     if (state.tool !== 'select') return;
     e.stopPropagation();
-    state.sel = el.id;
-    renderAll();
-    showPropBar(el);
     const rect = sdCanvas.getBoundingClientRect();
+    const alreadySel = state.sel === el.id;
+
+    if (!alreadySel) {
+      state.sel = el.id;
+      renderAll();
+      showPropBar(el);
+    }
+
     dragging = el.id;
     dragOX = (e.clientX - rect.left) / CANVAS_SCALE - el.x;
     dragOY = (e.clientY - rect.top)  / CANVAS_SCALE - el.y;
+
+    // Single-click to edit: if already selected text and mouse didn't move → open editor
+    if (alreadySel && el.type === 'text') {
+      const sx = e.clientX, sy = e.clientY;
+      window.addEventListener('mouseup', function onUp(ue) {
+        window.removeEventListener('mouseup', onUp);
+        if (Math.hypot(ue.clientX - sx, ue.clientY - sy) < 5) {
+          dragging = null;
+          const cur = sdCanvas.querySelector('[data-id="' + el.id + '"]');
+          if (cur) startEdit(cur, el);
+        }
+      });
+    }
   });
 
   return div;
@@ -1119,9 +1137,15 @@ function startEdit(div, el) {
   inp.type = 'text';
   inp.value = el.text;
   inp.className = 'canvas-inp';
-  inp.style.left   = el.x + 'px';
-  inp.style.top    = el.y + 'px';
-  inp.style.fontSize = (el.fs || 24) + 'px';
+  inp.style.left       = el.x + 'px';
+  inp.style.top        = el.y + 'px';
+  inp.style.fontSize   = (el.fs || 24) + 'px';
+  inp.style.fontFamily = `'${el.font || 'Space Mono'}', monospace, sans-serif`;
+  inp.style.fontWeight = el.bold ? '700' : '400';
+  inp.style.color      = el.col || '#fff';
+  inp.style.textTransform = el.up ? 'uppercase' : 'none';
+  inp.style.width      = 'auto';
+  inp.style.minWidth   = '80px';
   div.style.display = 'none';
   sdCanvas.appendChild(inp);
   inp.focus(); inp.select();
